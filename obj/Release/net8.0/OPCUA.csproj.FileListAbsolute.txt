@@ -1,0 +1,12 @@
+E:\iot\source\IntelliData.Solutions\OPCUA\bin\Release\net8.0\OPCUA.deps.json
+E:\iot\source\IntelliData.Solutions\OPCUA\bin\Release\net8.0\OPCUA.dll
+E:\iot\source\IntelliData.Solutions\OPCUA\bin\Release\net8.0\OPCUA.pdb
+E:\iot\source\IntelliData.Solutions\OPCUA\obj\Release\net8.0\OPCUA.csproj.AssemblyReference.cache
+E:\iot\source\IntelliData.Solutions\OPCUA\obj\Release\net8.0\OPCUA.GeneratedMSBuildEditorConfig.editorconfig
+E:\iot\source\IntelliData.Solutions\OPCUA\obj\Release\net8.0\OPCUA.AssemblyInfoInputs.cache
+E:\iot\source\IntelliData.Solutions\OPCUA\obj\Release\net8.0\OPCUA.AssemblyInfo.cs
+E:\iot\source\IntelliData.Solutions\OPCUA\obj\Release\net8.0\OPCUA.csproj.CoreCompileInputs.cache
+E:\iot\source\IntelliData.Solutions\OPCUA\obj\Release\net8.0\OPCUA.dll
+E:\iot\source\IntelliData.Solutions\OPCUA\obj\Release\net8.0\refint\OPCUA.dll
+E:\iot\source\IntelliData.Solutions\OPCUA\obj\Release\net8.0\OPCUA.pdb
+E:\iot\source\IntelliData.Solutions\OPCUA\obj\Release\net8.0\ref\OPCUA.dll
