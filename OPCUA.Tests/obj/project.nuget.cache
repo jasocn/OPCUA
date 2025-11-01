@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "qLtmVbb1IM0=",
+  "dgSpecHash": "j+Pb9QMdr90=",
   "success": true,
-  "projectFilePath": "E:\\iot\\source\\IntelliData.Solutions\\OPCUA\\OPCUA.Tests\\OPCUA.Tests.csproj",
+  "projectFilePath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.Tests\\OPCUA.Tests.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\jason\\.nuget\\packages\\microsoft.codecoverage\\17.11.1\\microsoft.codecoverage.17.11.1.nupkg.sha512",
     "C:\\Users\\jason\\.nuget\\packages\\microsoft.extensions.dependencyinjection.abstractions\\8.0.2\\microsoft.extensions.dependencyinjection.abstractions.8.0.2.nupkg.sha512",

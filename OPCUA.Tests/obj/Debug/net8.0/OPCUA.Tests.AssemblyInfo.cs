@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("OPCUA.Tests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+3a38a34d5d27910102c78de5e14bde9ec731d8e6")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+f54515daacbf7b274b8d2e815e3973e2fdb04690")]
 [assembly: System.Reflection.AssemblyProductAttribute("OPCUA.Tests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("OPCUA.Tests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

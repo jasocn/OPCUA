@@ -528,13 +528,24 @@
         "type": "project",
         "framework": ".NETCoreApp,Version=v8.0",
         "dependencies": {
-          "OPCFoundation.NetStandard.Opc.Ua.Client": "1.5.375.443"
+          "OPCFoundation.NetStandard.Opc.Ua.Client": "1.5.375.443",
+          "Protocol.Abstractions": "1.0.0"
         },
         "compile": {
           "bin/placeholder/OPCUA.dll": {}
         },
         "runtime": {
           "bin/placeholder/OPCUA.dll": {}
+        }
+      },
+      "Protocol.Abstractions/1.0.0": {
+        "type": "project",
+        "framework": ".NETCoreApp,Version=v8.0",
+        "compile": {
+          "bin/placeholder/Protocol.Abstractions.dll": {}
+        },
+        "runtime": {
+          "bin/placeholder/Protocol.Abstractions.dll": {}
         }
       }
     }
@@ -1247,6 +1258,11 @@
       "type": "project",
       "path": "../OPCUA.csproj",
       "msbuildProject": "../OPCUA.csproj"
+    },
+    "Protocol.Abstractions/1.0.0": {
+      "type": "project",
+      "path": "../../Abstractions/Protocol.Abstractions.csproj",
+      "msbuildProject": "../../Abstractions/Protocol.Abstractions.csproj"
     }
   },
   "projectFileDependencyGroups": {
@@ -1264,11 +1280,11 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "E:\\iot\\source\\IntelliData.Solutions\\OPCUA\\OPCUA.Tests\\OPCUA.Tests.csproj",
+      "projectUniqueName": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.Tests\\OPCUA.Tests.csproj",
       "projectName": "OPCUA.Tests",
-      "projectPath": "E:\\iot\\source\\IntelliData.Solutions\\OPCUA\\OPCUA.Tests\\OPCUA.Tests.csproj",
+      "projectPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.Tests\\OPCUA.Tests.csproj",
       "packagesPath": "C:\\Users\\jason\\.nuget\\packages\\",
-      "outputPath": "E:\\iot\\source\\IntelliData.Solutions\\OPCUA\\OPCUA.Tests\\obj\\",
+      "outputPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.Tests\\obj\\",
       "projectStyle": "PackageReference",
       "fallbackFolders": [
         "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -1290,8 +1306,8 @@
         "net8.0": {
           "targetAlias": "net8.0",
           "projectReferences": {
-            "E:\\iot\\source\\IntelliData.Solutions\\OPCUA\\OPCUA.csproj": {
-              "projectPath": "E:\\iot\\source\\IntelliData.Solutions\\OPCUA\\OPCUA.csproj"
+            "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.csproj": {
+              "projectPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.csproj"
             }
           }
         }
@@ -1343,7 +1359,7 @@
             "privateAssets": "all"
           }
         },
-        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.304/PortableRuntimeIdentifierGraph.json"
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.306/PortableRuntimeIdentifierGraph.json"
       }
     }
   }

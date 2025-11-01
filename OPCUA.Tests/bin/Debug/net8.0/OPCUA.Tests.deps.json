@@ -408,10 +408,19 @@
       "xunit.runner.visualstudio/2.5.7": {},
       "OPCUA/1.0.0": {
         "dependencies": {
-          "OPCFoundation.NetStandard.Opc.Ua.Client": "1.5.375.443"
+          "OPCFoundation.NetStandard.Opc.Ua.Client": "1.5.375.443",
+          "Protocol.Abstractions": "1.0.0"
         },
         "runtime": {
           "OPCUA.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Protocol.Abstractions/1.0.0": {
+        "runtime": {
+          "Protocol.Abstractions.dll": {
             "assemblyVersion": "1.0.0.0",
             "fileVersion": "1.0.0.0"
           }
@@ -573,6 +582,11 @@
       "hashPath": "xunit.runner.visualstudio.2.5.7.nupkg.sha512"
     },
     "OPCUA/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Protocol.Abstractions/1.0.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
