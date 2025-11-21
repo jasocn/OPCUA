@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Globalization;
 using System.Text.Json;
 using IntelliData.Solutions.Protocols.Abstractions;
@@ -8,7 +9,7 @@ namespace IntelliData.Solutions.OPCUA;
 /// <summary>
 /// OPC UA implementation of <see cref="IProtocolDriver"/> using the existing client manager/data access helpers.
 /// </summary>
-public sealed class OpcUaProtocolDriver : IProtocolDriver
+public sealed class OpcUaProtocolDriver : IProtocolDriver, IBulkProtocolDriver
 {
     private readonly OpcUaCredentialCache _credentialCache = new();
     private Options _options = new();
@@ -89,6 +90,27 @@ public sealed class OpcUaProtocolDriver : IProtocolDriver
         var nodeId = ResolveNodeId(tag);
         var value = await OPCUADataAccess.ReadValueAsync<object>(nodeId, ct).ConfigureAwait(false);
         return ConvertValue(value, tag.Type);
+    }
+
+    public async Task<IDictionary<string, object?>> ReadManyAsync(IEnumerable<TagDescriptor> tags, CancellationToken ct = default)
+    {
+        var tagList = tags.ToList();
+        if (tagList.Count == 0) return new Dictionary<string, object?>();
+
+        var nodeIds = tagList.Select(ResolveNodeId).ToArray();
+        var raw = await OPCUADataAccess.ReadManyAsync(nodeIds, ct).ConfigureAwait(false);
+
+        var dict = new Dictionary<string, object?>(tagList.Count, StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < tagList.Count; i++)
+        {
+            var tag = tagList[i];
+            var nodeId = nodeIds[i];
+            if (raw.TryGetValue(nodeId, out var dv))
+            {
+                dict[tag.Name ?? nodeId] = ConvertValue(dv?.Value, tag.Type);
+            }
+        }
+        return dict;
     }
 
     public async Task WriteBoolAsync(Dictionary<string, object> address, bool value, CancellationToken ct = default)
@@ -310,4 +332,3 @@ public sealed class OpcUaProtocolDriver : IProtocolDriver
         public IUserIdentity CreateAnonymous() => new UserIdentity(new AnonymousIdentityToken());
     }
 }
-

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "restore": {
-    "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.Tests\\OPCUA.Tests.csproj": {}
+    "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\OPCUA.Tests\\OPCUA.Tests.csproj": {}
   },
   "projects": {
     "E:\\IntelliDataSolutions\\IntelliData\\protocols\\Abstractions\\Protocol.Abstractions.csproj": {
@@ -66,18 +66,18 @@
               "privateAssets": "all"
             }
           },
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.306/PortableRuntimeIdentifierGraph.json"
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.307/PortableRuntimeIdentifierGraph.json"
         }
       }
     },
-    "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.csproj": {
+    "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\OPCUA.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.csproj",
+        "projectUniqueName": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\OPCUA.csproj",
         "projectName": "OPCUA",
-        "projectPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.csproj",
+        "projectPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\OPCUA.csproj",
         "packagesPath": "C:\\Users\\jason\\.nuget\\packages\\",
-        "outputPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\obj\\",
+        "outputPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -142,18 +142,18 @@
               "privateAssets": "all"
             }
           },
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.306/PortableRuntimeIdentifierGraph.json"
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.307/PortableRuntimeIdentifierGraph.json"
         }
       }
     },
-    "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.Tests\\OPCUA.Tests.csproj": {
+    "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\OPCUA.Tests\\OPCUA.Tests.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.Tests\\OPCUA.Tests.csproj",
+        "projectUniqueName": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\OPCUA.Tests\\OPCUA.Tests.csproj",
         "projectName": "OPCUA.Tests",
-        "projectPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.Tests\\OPCUA.Tests.csproj",
+        "projectPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\OPCUA.Tests\\OPCUA.Tests.csproj",
         "packagesPath": "C:\\Users\\jason\\.nuget\\packages\\",
-        "outputPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.Tests\\obj\\",
+        "outputPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\OPCUA.Tests\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -175,8 +175,8 @@
           "net8.0": {
             "targetAlias": "net8.0",
             "projectReferences": {
-              "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.csproj": {
-                "projectPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\opcua\\OPCUA.csproj"
+              "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\OPCUA.csproj": {
+                "projectPath": "E:\\IntelliDataSolutions\\IntelliData\\protocols\\OPCUA\\OPCUA.csproj"
               }
             }
           }
@@ -228,7 +228,7 @@
               "privateAssets": "all"
             }
           },
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.306/PortableRuntimeIdentifierGraph.json"
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.307/PortableRuntimeIdentifierGraph.json"
         }
       }
     }
