@@ -1,4 +1,5 @@
-﻿using System.Collections.Concurrent;
+﻿using System;
+using System.Collections.Concurrent;
 using Opc.Ua;
 using Opc.Ua.Client;
 
@@ -15,11 +16,38 @@ namespace IntelliData.Solutions.OPCUA
     public static class OPCUADataAccess
     {
         private static readonly ConcurrentDictionary<string, NodeId> _nodeIdCache = new();
+        private static readonly int _defaultNamespaceIndex =
+            int.TryParse(Environment.GetEnvironmentVariable("OPCUA_DEFAULT_NS"), out var ns) ? ns : 2;
 
         private static NodeId GetNodeId(string nodeId)
         {
             // NodeId parsing is cheap but can be hot in loops; cache to avoid allocations.
-            return _nodeIdCache.GetOrAdd(nodeId, s => new NodeId(s));
+            return _nodeIdCache.GetOrAdd(nodeId, s =>
+            {
+                var text = s?.Trim() ?? throw new ArgumentNullException(nameof(nodeId));
+                if (string.IsNullOrWhiteSpace(text))
+                    throw new ArgumentException("NodeId is empty", nameof(nodeId));
+
+                // 已包含 ns= 的完整 NodeId
+                if (text.IndexOf("ns=", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return new NodeId(text);
+
+                // 仅有标识符（s=/i=/g=/b= 或纯数字），自动补默认命名空间
+                if (text.StartsWith("s=", StringComparison.OrdinalIgnoreCase) ||
+                    text.StartsWith("i=", StringComparison.OrdinalIgnoreCase) ||
+                    text.StartsWith("g=", StringComparison.OrdinalIgnoreCase) ||
+                    text.StartsWith("b=", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new NodeId($"ns={_defaultNamespaceIndex};{text}");
+                }
+
+                // 纯数字，按数值 NodeId，默认 ns=0
+                if (uint.TryParse(text, out var numeric))
+                    return new NodeId(numeric);
+
+                // 纯字符串，按字符串标识符并补默认命名空间
+                return new NodeId($"ns={_defaultNamespaceIndex};s={text}");
+            });
         }
 
         // ------------- Backward-compatible sync wrappers -------------
