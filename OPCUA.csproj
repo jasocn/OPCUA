@@ -15,9 +15,4 @@
     <ProjectReference Include="..\Abstractions\Protocol.Abstractions.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Compile Remove="OPCUA.Tests\**\*.cs" />
-    <None Include="OPCUA.Tests\**\*" Exclude="OPCUA.Tests\**\*.cs" />
-  </ItemGroup>
-
 </Project>

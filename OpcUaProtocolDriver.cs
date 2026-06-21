@@ -34,28 +34,31 @@ public sealed class OpcUaProtocolDriver : IProtocolDriver, IBulkProtocolDriver
         }
 
         var optionsDict = TryGetDictionary(settings, "Options") ?? settings;
-        _options = new Options
-        {
-            ApplicationName = TryGetString(optionsDict, "ApplicationName") ?? _options.ApplicationName,
-            UseSecurity = TryGetBool(optionsDict, "UseSecurity", _options.UseSecurity),
-            AutoAcceptUntrustedCertificates = TryGetBool(optionsDict, "AutoAcceptUntrustedCertificates", _options.AutoAcceptUntrustedCertificates),
-            CheckDomain = TryGetBool(optionsDict, "CheckDomain", _options.CheckDomain),
-            AppCertStoreType = TryGetString(optionsDict, "AppCertStoreType") ?? _options.AppCertStoreType,
-            AppCertStorePath = TryGetString(optionsDict, "AppCertStorePath") ?? _options.AppCertStorePath,
-            TrustedStoreType = TryGetString(optionsDict, "TrustedStoreType") ?? _options.TrustedStoreType,
-            TrustedStorePath = TryGetString(optionsDict, "TrustedStorePath") ?? _options.TrustedStorePath,
-            SessionTimeoutMs = (uint)TryGetInt(optionsDict, "SessionTimeoutMs", (int)_options.SessionTimeoutMs),
-            OperationTimeoutMs = TryGetInt(optionsDict, "OperationTimeoutMs", _options.OperationTimeoutMs),
-            KeepAliveIntervalMs = TryGetInt(optionsDict, "KeepAliveIntervalMs", _options.KeepAliveIntervalMs),
-            ReconnectPeriodMs = TryGetInt(optionsDict, "ReconnectPeriodMs", _options.ReconnectPeriodMs),
-            SecurityPolicyUri = TryGetString(optionsDict, "SecurityPolicyUri") ?? _options.SecurityPolicyUri,
-            MessageSecurityMode = TryGetEnum<MessageSecurityMode>(optionsDict, "MessageSecurityMode") ?? _options.MessageSecurityMode
-        };
+        _options = BuildOptions(optionsDict, _options);
 
         _credentialCache.Configure(settings);
 
         return Task.CompletedTask;
     }
+
+    /// <summary>从 settings 字典构造强类型连接选项（缺省回落到 defaults）。</summary>
+    private static Options BuildOptions(Dictionary<string, object> src, Options defaults) => new()
+    {
+        ApplicationName = TryGetString(src, "ApplicationName") ?? defaults.ApplicationName,
+        UseSecurity = TryGetBool(src, "UseSecurity", defaults.UseSecurity),
+        AutoAcceptUntrustedCertificates = TryGetBool(src, "AutoAcceptUntrustedCertificates", defaults.AutoAcceptUntrustedCertificates),
+        CheckDomain = TryGetBool(src, "CheckDomain", defaults.CheckDomain),
+        AppCertStoreType = TryGetString(src, "AppCertStoreType") ?? defaults.AppCertStoreType,
+        AppCertStorePath = TryGetString(src, "AppCertStorePath") ?? defaults.AppCertStorePath,
+        TrustedStoreType = TryGetString(src, "TrustedStoreType") ?? defaults.TrustedStoreType,
+        TrustedStorePath = TryGetString(src, "TrustedStorePath") ?? defaults.TrustedStorePath,
+        SessionTimeoutMs = (uint)TryGetInt(src, "SessionTimeoutMs", (int)defaults.SessionTimeoutMs),
+        OperationTimeoutMs = TryGetInt(src, "OperationTimeoutMs", defaults.OperationTimeoutMs),
+        KeepAliveIntervalMs = TryGetInt(src, "KeepAliveIntervalMs", defaults.KeepAliveIntervalMs),
+        ReconnectPeriodMs = TryGetInt(src, "ReconnectPeriodMs", defaults.ReconnectPeriodMs),
+        SecurityPolicyUri = TryGetString(src, "SecurityPolicyUri") ?? defaults.SecurityPolicyUri,
+        MessageSecurityMode = TryGetEnum<MessageSecurityMode>(src, "MessageSecurityMode") ?? defaults.MessageSecurityMode
+    };
 
     public async Task<bool> EnsureConnectedAsync(CancellationToken ct = default)
     {
