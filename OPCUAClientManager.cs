@@ -3,13 +3,6 @@ using Opc.Ua.Client;
 
 namespace IntelliData.Solutions.OPCUA
 {
-    /// <summary>
-    /// 线程安全的 OPC UA 单例客户端管理器（风格与 S7Core.PLCManager 保持一致）：
-    /// - 通过 SetXxx() 方法配置连接参数（替代 Options 对象）
-    /// - KeepAlive + SessionReconnectHandler 自动重连
-    /// - ConnectionChanged 事件<bool> 通知连接状态变化（去重后触发）
-    /// - 提供同步 WithSession / 异步 WithSessionAsync 受控访问入口
-    /// </summary>
     public sealed class OPCUAClientManager
     {
         // -------- 单例 --------
@@ -103,7 +96,6 @@ namespace IntelliData.Solutions.OPCUA
             if (reconnectPeriodMs.HasValue) _reconnectPeriodMs = reconnectPeriodMs.Value;
         }
 
-        // -------- 与旧代码兼容的同步方法（不鼓励在有 SynchronizationContext 的环境使用）--------
         public bool Connect() => ConnectAsync().GetAwaiter().GetResult();
         public bool Connect(string endpointUrl)
         {
@@ -112,7 +104,6 @@ namespace IntelliData.Solutions.OPCUA
         }
         public void Disconnect() => DisconnectAsync().GetAwaiter().GetResult();
 
-        // -------- 连接：连接参数取自 SetXxx 配置 --------
         public async Task<bool> ConnectAsync(CancellationToken ct = default)
         {
             await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -181,7 +172,6 @@ namespace IntelliData.Solutions.OPCUA
             }
         }
 
-        // 发现端点与筛选的帮助方法
         private static async Task<IList<EndpointDescription>> DiscoverEndpointsAsync(string endpointUrl)
         {
             async Task<IList<EndpointDescription>> FetchAsync(string url)
@@ -255,9 +245,6 @@ namespace IntelliData.Solutions.OPCUA
             return s != null && s.Connected;
         }
 
-        /// <summary>
-        /// 确保会话已连接；未连接时尝试重连（风格对齐 PLCManager.EnsureConnected）。
-        /// </summary>
         public async Task<bool> EnsureConnectedAsync(CancellationToken ct = default)
         {
             if (IsConnected()) return true;
@@ -266,14 +253,9 @@ namespace IntelliData.Solutions.OPCUA
 
         public bool EnsureConnected() => EnsureConnectedAsync().GetAwaiter().GetResult();
 
-        /// <summary>
-        /// 为兼容旧代码仍提供，但建议优先使用 WithSession / WithSessionAsync 封装以避免并发/空引用问题。
-        /// </summary>
         public Session? GetSession() => _session;
 
-        /// <summary>
-        /// 推荐的受控访问方式（异步）：在内部确保健康会话并执行操作。
-        /// </summary>
+
         public async Task<T> WithSessionAsync<T>(Func<Session, Task<T>> use, CancellationToken ct = default)
         {
             if (!await EnsureConnectedAsync(ct).ConfigureAwait(false))
@@ -286,10 +268,7 @@ namespace IntelliData.Solutions.OPCUA
             return await use(s).ConfigureAwait(false);
         }
 
-        /// <summary>
-        /// 受控访问方式（同步，风格对齐 PLCManager.ExecuteThreadSafe）：
-        /// 未连接时尝试重连，操作失败时更新连接状态。
-        /// </summary>
+
         public T WithSession<T>(Func<Session, T> func)
         {
             if (!EnsureConnected())
@@ -323,7 +302,6 @@ namespace IntelliData.Solutions.OPCUA
             });
         }
 
-        // -------- 内部：配置/证书 --------
         private async Task EnsureConfigAsync()
         {
             if (_config != null) return;
@@ -362,7 +340,7 @@ namespace IntelliData.Solutions.OPCUA
 
             await cfg.Validate(ApplicationType.Client).ConfigureAwait(false);
 
-            // 仅当开启安全、且不是 None 策略时才要求应用证书
+
             bool requireAppCert =
                 _useSecurity &&
                 !string.Equals(_securityPolicyUri, SecurityPolicies.None, StringComparison.OrdinalIgnoreCase) &&
@@ -415,7 +393,7 @@ namespace IntelliData.Solutions.OPCUA
                 newSession.KeepAlive += OnKeepAlive;
                 _session = newSession;
                 _log?.Invoke("[OPCUA] Reconnected successfully.");
-                UpdateConnectionStatus(true);   // 通知上层：连接已恢复
+                UpdateConnectionStatus(true); 
             }
 
             handler.Dispose();
@@ -429,8 +407,8 @@ namespace IntelliData.Solutions.OPCUA
                 var evt = ConnectionChanged;
                 if (evt == null) return;
                 // 异步触发，保证不会阻塞内部回调/KeepAlive 线程
-                try { ThreadPool.QueueUserWorkItem(_ => { try { evt(isConnected); } catch { /* ignore */ } }); }
-                catch { /* ignore */ }
+                try { ThreadPool.QueueUserWorkItem(_ => { try { evt(isConnected); } catch {  } }); }
+                catch {  }
             }
         }
     }

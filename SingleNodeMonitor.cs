@@ -1,12 +1,5 @@
 namespace IntelliData.Solutions.OPCUA
 {
-    /// <summary>
-    /// 单节点轮询监控基类（风格与 S7Core.SingleDataMonitor 保持一致）：
-    /// - 监控的节点在构造时传入
-    /// - 使用 PeriodicTimer 周期轮询，值变化时通过模板方法 ValueChangeSubscription 回调
-    /// - 原始值解析由子类通过 ParseData 实现
-    /// - 监控过程中的异常通过 OnError 事件对外通知（停止监控时不会清空）
-    /// </summary>
     public abstract class SingleNodeMonitor
     {
         private readonly string nodeId;
@@ -24,14 +17,10 @@ namespace IntelliData.Solutions.OPCUA
             this.nodeId = nodeId ?? throw new ArgumentNullException(nameof(nodeId));
         }
 
-        /// <summary>
-        /// 数据解析逻辑，由子类实现（raw 为 OPC UA 节点读取到的原始值）。
-        /// </summary>
+
         protected abstract object ParseData(object? rawData);
 
-        /// <summary>
-        /// 值变化时触发的回调，由子类实现
-        /// </summary>
+
         protected abstract void ValueChangeSubscription(string key, object value);
 
         public void StartMonitoring(string key, int intervalMs = 1000, bool firstValue = true)
@@ -43,7 +32,6 @@ namespace IntelliData.Solutions.OPCUA
             cancellationTokenSource = new CancellationTokenSource();
             var token = cancellationTokenSource.Token;
 
-            // 先解绑再绑定，避免重复 StartMonitoring 造成回调被多次触发
             ValueChanged -= ValueChangeSubscription;
             ValueChanged += ValueChangeSubscription;
 

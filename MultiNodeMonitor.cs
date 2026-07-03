@@ -14,12 +14,6 @@ namespace IntelliData.Solutions.OPCUA
         }
     }
 
-    /// <summary>
-    /// 多节点轮询监控基类（风格与 S7Core.MultiDataMonitor 保持一致）：
-    /// - 监控的节点在构造时传入
-    /// - 值变化通过模板方法 ValueChangeSubscription 回调
-    /// - 单点失败不会影响其它点位
-    /// </summary>
     public abstract class MultiNodeMonitor
     {
         private readonly List<NodePoint> _points;
@@ -29,14 +23,8 @@ namespace IntelliData.Solutions.OPCUA
 
         private event Action<string, object>? ValueChanged;
 
-        /// <summary>
-        /// 是否在值未变化时跳过通知，默认为 true。
-        /// </summary>
         public bool IgnoreSameValue { get; set; } = true;
 
-        /// <summary>
-        /// 监控过程中出现异常时触发（外部订阅，停止监控时不会被清空）。
-        /// </summary>
         public event Action<Exception>? OnError;
 
         protected MultiNodeMonitor(IEnumerable<NodePoint> points)
@@ -44,9 +32,6 @@ namespace IntelliData.Solutions.OPCUA
             _points = points?.ToList() ?? new List<NodePoint>();
         }
 
-        /// <summary>
-        /// 某个监控点的值发生变化时触发的回调，由子类实现
-        /// </summary>
         protected abstract void ValueChangeSubscription(string key, object value);
 
         public void StartMonitoring(int intervalMs = 1000, bool firstValue = true)
@@ -138,9 +123,6 @@ namespace IntelliData.Solutions.OPCUA
             StopMonitoringAsync().GetAwaiter().GetResult();
         }
 
-        /// <summary>
-        /// 取消监控循环并等待其真正退出，避免停止后任务仍在后台运行。
-        /// </summary>
         public async Task StopMonitoringAsync()
         {
             var cts = cancellationTokenSource;
