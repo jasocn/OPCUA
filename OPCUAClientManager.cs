@@ -1,16 +1,14 @@
-﻿using Opc.Ua;
+using Opc.Ua;
 using Opc.Ua.Client;
 
 namespace IntelliData.Solutions.OPCUA
 {
     /// <summary>
-    /// 线程安全的 OPC UA 单例客户端管理器：
-    /// - 串行化连接，避免并发“双连”
+    /// 线程安全的 OPC UA 单例客户端管理器（风格与 S7Core.PLCManager 保持一致）：
+    /// - 通过 SetXxx() 方法配置连接参数（替代 Options 对象）
     /// - KeepAlive + SessionReconnectHandler 自动重连
-    /// - 默认优先安全端点（可配置）
-    /// - 跨平台证书目录（支持环境变量）
-    /// - 可选用户身份（匿名/用户名口令/证书）
-    /// - 保留向后兼容的 API，并新增 WithSessionAsync 便捷入口
+    /// - ConnectionChanged 事件<bool> 通知连接状态变化（去重后触发）
+    /// - 提供同步 WithSession / 异步 WithSessionAsync 受控访问入口
     /// </summary>
     public sealed class OPCUAClientManager
     {
@@ -26,63 +24,125 @@ namespace IntelliData.Solutions.OPCUA
         private ApplicationConfiguration? _config;
         private Session? _session;
         private SessionReconnectHandler? _reconnect;
-        private Options _options = new();
-        private string? _endpointUrl;
         private IUserIdentity? _identity;
+
+        // -------- 连接参数（由 SetXxx 配置）--------
+        private string? _endpointUrl;
+        private string _applicationName = "IntelliData.OPCUA.Client";
+        private bool _useSecurity = false;
+        private bool _autoAcceptUntrustedCertificates = false;
+        private bool _checkDomain = false;
+
+        private string _appCertStoreType = "Directory";
+        private string _appCertStorePath = "%CommonApplicationData%/OPC Foundation/CertificateStores/MachineDefault";
+        private string _trustedStoreType = "Directory";
+        private string _trustedStorePath = "%CommonApplicationData%/OPC Foundation/CertificateStores/UA Applications";
+
+        private uint _sessionTimeoutMs = 60_000;
+        private int _operationTimeoutMs = 10_000;
+        private int _keepAliveIntervalMs = 5_000;
+        private int _reconnectPeriodMs = 10_000;
+
+        private string? _securityPolicyUri; // e.g. SecurityPolicies.Basic256Sha256
+        private MessageSecurityMode? _messageSecurityMode; // e.g. SignAndEncrypt
 
         // 可选日志委托，便于库侧对接宿主日志（如 NLog/Serilog）
         private Action<string>? _log;
         public void SetLogger(Action<string> logger) => _log = logger;
 
-        // ===== 新增：连接状态事件 =====
-        // 说明：事件可能在后台线程触发；请在订阅端自行切换到所需上下文（例如 UI 线程）。
-        public event Action? Connected;
-        public event Action? Disconnected;
-        public event Action? Reconnected;
+        // -------- 连接状态事件（去重触发）--------
+        public event Action<bool>? ConnectionChanged;
+        private bool _lastConnectedState = false;
 
-        // 可选：异步触发（避免订阅者异常影响管理器），保持事件解耦
-        private static void SafeRaise(Action? evt)
+        // -------- 配置方法（风格对齐 PLCManager.SetXxx）--------
+        public void SetEndpoint(string endpointUrl) => _endpointUrl = endpointUrl;
+
+        public void SetIdentity(IUserIdentity identity) => _identity = identity;
+
+        public void SetApplicationName(string applicationName)
         {
-            if (evt == null) return;
-            // 异步触发，保障不会阻塞内部回调/KeepAlive线程
-            try { System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { evt(); } catch { /* ignore */ } }); }
-            catch { /* ignore */ }
+            if (!string.IsNullOrWhiteSpace(applicationName))
+                _applicationName = applicationName;
         }
 
-        // -------- 与旧版兼容的同步方法（不鼓励在 ASP.NET 等有 SynchronizationContext 的环境使用）--------
-        public bool Connect(string endpointUrl) => ConnectAsync(endpointUrl).GetAwaiter().GetResult();
+        public void SetSecurity(
+            bool useSecurity,
+            bool autoAcceptUntrustedCertificates = false,
+            bool checkDomain = false,
+            string? securityPolicyUri = null,
+            MessageSecurityMode? messageSecurityMode = null)
+        {
+            _useSecurity = useSecurity;
+            _autoAcceptUntrustedCertificates = autoAcceptUntrustedCertificates;
+            _checkDomain = checkDomain;
+            _securityPolicyUri = securityPolicyUri;
+            _messageSecurityMode = messageSecurityMode;
+        }
+
+        public void SetCertificateStores(
+            string appCertStorePath,
+            string trustedStorePath,
+            string appCertStoreType = "Directory",
+            string trustedStoreType = "Directory")
+        {
+            _appCertStorePath = appCertStorePath;
+            _trustedStorePath = trustedStorePath;
+            _appCertStoreType = appCertStoreType;
+            _trustedStoreType = trustedStoreType;
+        }
+
+        public void SetTimeouts(
+            uint? sessionTimeoutMs = null,
+            int? operationTimeoutMs = null,
+            int? keepAliveIntervalMs = null,
+            int? reconnectPeriodMs = null)
+        {
+            if (sessionTimeoutMs.HasValue) _sessionTimeoutMs = sessionTimeoutMs.Value;
+            if (operationTimeoutMs.HasValue) _operationTimeoutMs = operationTimeoutMs.Value;
+            if (keepAliveIntervalMs.HasValue) _keepAliveIntervalMs = keepAliveIntervalMs.Value;
+            if (reconnectPeriodMs.HasValue) _reconnectPeriodMs = reconnectPeriodMs.Value;
+        }
+
+        // -------- 与旧代码兼容的同步方法（不鼓励在有 SynchronizationContext 的环境使用）--------
+        public bool Connect() => ConnectAsync().GetAwaiter().GetResult();
+        public bool Connect(string endpointUrl)
+        {
+            SetEndpoint(endpointUrl);
+            return Connect();
+        }
         public void Disconnect() => DisconnectAsync().GetAwaiter().GetResult();
 
-        // -------- 新版连接：可选身份与选项，默认安全端点 --------
-        public async Task<bool> ConnectAsync(
-            string endpointUrl,
-            IUserIdentity? identity = null,
-            Options? options = null,
-            CancellationToken ct = default)
+        // -------- 连接：连接参数取自 SetXxx 配置 --------
+        public async Task<bool> ConnectAsync(CancellationToken ct = default)
         {
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                if (_session?.Connected == true) return true;
+                if (_session?.Connected == true)
+                {
+                    UpdateConnectionStatus(true);
+                    return true;
+                }
 
-                _endpointUrl = endpointUrl;
-                _identity = identity ?? new UserIdentity(new AnonymousIdentityToken());
-                if (options is not null) _options = options;
+                if (string.IsNullOrWhiteSpace(_endpointUrl))
+                    throw new InvalidOperationException("OPC UA endpoint is not set. Call SetEndpoint first.");
+
+                _identity ??= new UserIdentity(new AnonymousIdentityToken());
 
                 await EnsureConfigAsync().ConfigureAwait(false);
 
                 var epCfg = EndpointConfiguration.Create(_config);
                 EndpointDescription epDesc;
 
-                if (!string.IsNullOrWhiteSpace(_options.SecurityPolicyUri) && _options.MessageSecurityMode.HasValue)
+                if (!string.IsNullOrWhiteSpace(_securityPolicyUri) && _messageSecurityMode.HasValue)
                 {
-                    var discovered = await DiscoverEndpointsAsync(endpointUrl).ConfigureAwait(false);
-                    epDesc = SelectEndpoint(discovered, _options.SecurityPolicyUri!, _options.MessageSecurityMode.Value)
-                             ?? CoreClientUtils.SelectEndpoint(_config, endpointUrl, _options.UseSecurity); // 找不到时回退
+                    var discovered = await DiscoverEndpointsAsync(_endpointUrl!).ConfigureAwait(false);
+                    epDesc = SelectEndpoint(discovered, _securityPolicyUri!, _messageSecurityMode.Value)
+                             ?? CoreClientUtils.SelectEndpoint(_config, _endpointUrl!, _useSecurity); // 找不到时回退
                 }
                 else
                 {
-                    epDesc = CoreClientUtils.SelectEndpoint(_config, endpointUrl, _options.UseSecurity);
+                    epDesc = CoreClientUtils.SelectEndpoint(_config, _endpointUrl!, _useSecurity);
                 }
 
                 var endpoint = new ConfiguredEndpoint(null, epDesc, epCfg);
@@ -91,29 +151,28 @@ namespace IntelliData.Solutions.OPCUA
                     configuration: _config,
                     endpoint: endpoint,
                     updateBeforeConnect: false,
-                    checkDomain: _options.CheckDomain,
-                    sessionName: _options.ApplicationName,
-                    sessionTimeout: _options.SessionTimeoutMs,
+                    checkDomain: _checkDomain,
+                    sessionName: _applicationName,
+                    sessionTimeout: _sessionTimeoutMs,
                     identity: _identity,
                     preferredLocales: null
                 ).ConfigureAwait(false);
 
-                s.OperationTimeout = _options.OperationTimeoutMs;
-                s.KeepAliveInterval = _options.KeepAliveIntervalMs;
+                s.OperationTimeout = _operationTimeoutMs;
+                s.KeepAliveInterval = _keepAliveIntervalMs;
                 s.DeleteSubscriptionsOnClose = true;
                 s.KeepAlive += OnKeepAlive;
 
                 _session = s;
 
-                _log?.Invoke($"[OPCUA] Connected: {endpointUrl}");
-                SafeRaise(Connected);
-
-                _log?.Invoke($"[OPCUA] Connected: {endpointUrl}");
+                _log?.Invoke($"[OPCUA] Connected: {_endpointUrl}");
+                UpdateConnectionStatus(true);
                 return true;
             }
             catch (Exception ex)
             {
                 _log?.Invoke($"[OPCUA] Connect failed: {ex.Message}");
+                UpdateConnectionStatus(false);
                 return false;
             }
             finally
@@ -121,16 +180,14 @@ namespace IntelliData.Solutions.OPCUA
                 _gate.Release();
             }
         }
-        // 在类中新增：发现端点与筛选的帮助方法
+
+        // 发现端点与筛选的帮助方法
         private static async Task<IList<EndpointDescription>> DiscoverEndpointsAsync(string endpointUrl)
         {
             async Task<IList<EndpointDescription>> FetchAsync(string url)
             {
                 using var dc = DiscoveryClient.Create(new Uri(url));
-
-                // 在大多数 UA-.NETStandard 版本中，这里直接返回 EndpointDescriptionCollection
                 var endpoints = await dc.GetEndpointsAsync(null).ConfigureAwait(false);
-                // EndpointDescriptionCollection 继承自 List<EndpointDescription>，可直接作为 IList<EndpointDescription> 返回
                 return endpoints;
             }
 
@@ -149,7 +206,6 @@ namespace IntelliData.Solutions.OPCUA
             }
         }
 
-
         private static EndpointDescription? SelectEndpoint(
             IEnumerable<EndpointDescription> endpoints,
             string policyUri,
@@ -163,7 +219,6 @@ namespace IntelliData.Solutions.OPCUA
 
             return exact;
         }
-
 
         public async Task DisconnectAsync(CancellationToken ct = default)
         {
@@ -190,7 +245,7 @@ namespace IntelliData.Solutions.OPCUA
             finally
             {
                 _gate.Release();
-                SafeRaise(Disconnected);
+                UpdateConnectionStatus(false);
             }
         }
 
@@ -201,19 +256,71 @@ namespace IntelliData.Solutions.OPCUA
         }
 
         /// <summary>
-        /// 为兼容旧代码仍提供，但建议优先使用 WithSessionAsync 封装以避免并发/空引用问题。
+        /// 确保会话已连接；未连接时尝试重连（风格对齐 PLCManager.EnsureConnected）。
+        /// </summary>
+        public async Task<bool> EnsureConnectedAsync(CancellationToken ct = default)
+        {
+            if (IsConnected()) return true;
+            return await ConnectAsync(ct).ConfigureAwait(false);
+        }
+
+        public bool EnsureConnected() => EnsureConnectedAsync().GetAwaiter().GetResult();
+
+        /// <summary>
+        /// 为兼容旧代码仍提供，但建议优先使用 WithSession / WithSessionAsync 封装以避免并发/空引用问题。
         /// </summary>
         public Session? GetSession() => _session;
 
         /// <summary>
-        /// 推荐的受控访问方式：在内部获取健康会话并执行操作。
+        /// 推荐的受控访问方式（异步）：在内部确保健康会话并执行操作。
         /// </summary>
         public async Task<T> WithSessionAsync<T>(Func<Session, Task<T>> use, CancellationToken ct = default)
         {
+            if (!await EnsureConnectedAsync(ct).ConfigureAwait(false))
+                throw new ServiceResultException(StatusCodes.BadNotConnected, "OPC UA session is not connected.");
+
             var s = _session;
             if (s is null || !s.Connected)
                 throw new ServiceResultException(StatusCodes.BadNotConnected, "OPC UA session is not connected.");
+
             return await use(s).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 受控访问方式（同步，风格对齐 PLCManager.ExecuteThreadSafe）：
+        /// 未连接时尝试重连，操作失败时更新连接状态。
+        /// </summary>
+        public T WithSession<T>(Func<Session, T> func)
+        {
+            if (!EnsureConnected())
+                throw new InvalidOperationException("OPC UA session is not connected or reconnect failed.");
+
+            var s = _session;
+            if (s is null || !s.Connected)
+                throw new InvalidOperationException("OPC UA session is not connected or reconnect failed.");
+
+            try
+            {
+                return func(s);
+            }
+            catch (OpcDataException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                UpdateConnectionStatus(false);
+                throw new InvalidOperationException("OPC UA operation failed: " + ex.Message, ex);
+            }
+        }
+
+        public void WithSession(Action<Session> action)
+        {
+            WithSession(s =>
+            {
+                action(s);
+                return true;
+            });
         }
 
         // -------- 内部：配置/证书 --------
@@ -226,40 +333,40 @@ namespace IntelliData.Solutions.OPCUA
 
             var cfg = new ApplicationConfiguration
             {
-                ApplicationName = _options.ApplicationName,
+                ApplicationName = _applicationName,
                 ApplicationType = ApplicationType.Client,
                 SecurityConfiguration = new SecurityConfiguration
                 {
                     ApplicationCertificate = new CertificateIdentifier
                     {
-                        StoreType = _options.AppCertStoreType,
-                        StorePath = X(_options.AppCertStorePath),
-                        SubjectName = _options.ApplicationName
+                        StoreType = _appCertStoreType,
+                        StorePath = X(_appCertStorePath),
+                        SubjectName = _applicationName
                     },
                     TrustedPeerCertificates = new CertificateTrustList
                     {
-                        StoreType = _options.TrustedStoreType,
-                        StorePath = X(_options.TrustedStorePath)
+                        StoreType = _trustedStoreType,
+                        StorePath = X(_trustedStorePath)
                     },
-                    AutoAcceptUntrustedCertificates = _options.AutoAcceptUntrustedCertificates,
+                    AutoAcceptUntrustedCertificates = _autoAcceptUntrustedCertificates,
                     RejectSHA1SignedCertificates = false,
                     AddAppCertToTrustedStore = true
                 },
-                ClientConfiguration = new ClientConfiguration { DefaultSessionTimeout = (int)_options.SessionTimeoutMs }
+                ClientConfiguration = new ClientConfiguration { DefaultSessionTimeout = (int)_sessionTimeoutMs }
             };
 
             cfg.CertificateValidator.CertificateValidation += (s, e) =>
             {
-                if (_options.AutoAcceptUntrustedCertificates) e.Accept = true;
+                if (_autoAcceptUntrustedCertificates) e.Accept = true;
             };
 
             await cfg.Validate(ApplicationType.Client).ConfigureAwait(false);
 
             // 仅当开启安全、且不是 None 策略时才要求应用证书
             bool requireAppCert =
-                _options.UseSecurity &&
-                !string.Equals(_options.SecurityPolicyUri, SecurityPolicies.None, StringComparison.OrdinalIgnoreCase) &&
-                _options.MessageSecurityMode != MessageSecurityMode.None;
+                _useSecurity &&
+                !string.Equals(_securityPolicyUri, SecurityPolicies.None, StringComparison.OrdinalIgnoreCase) &&
+                _messageSecurityMode != MessageSecurityMode.None;
 
             if (requireAppCert)
             {
@@ -276,12 +383,14 @@ namespace IntelliData.Solutions.OPCUA
         {
             if (!ServiceResult.IsBad(e.Status)) return;
 
+            UpdateConnectionStatus(false);
+
             if (_reconnect == null && sender is Session s)
             {
                 try
                 {
                     _reconnect = new SessionReconnectHandler();
-                    _reconnect.BeginReconnect(s, _options.ReconnectPeriodMs, OnReconnectComplete);
+                    _reconnect.BeginReconnect(s, _reconnectPeriodMs, OnReconnectComplete);
                     _log?.Invoke($"[OPCUA] KeepAlive bad ({e.Status}); start reconnect...");
                 }
                 catch (Exception ex)
@@ -306,10 +415,23 @@ namespace IntelliData.Solutions.OPCUA
                 newSession.KeepAlive += OnKeepAlive;
                 _session = newSession;
                 _log?.Invoke("[OPCUA] Reconnected successfully.");
-                SafeRaise(Reconnected);   // ★ 通知上层：可重建订阅
+                UpdateConnectionStatus(true);   // 通知上层：连接已恢复
             }
 
             handler.Dispose();
+        }
+
+        private void UpdateConnectionStatus(bool isConnected)
+        {
+            if (_lastConnectedState != isConnected)
+            {
+                _lastConnectedState = isConnected;
+                var evt = ConnectionChanged;
+                if (evt == null) return;
+                // 异步触发，保证不会阻塞内部回调/KeepAlive 线程
+                try { ThreadPool.QueueUserWorkItem(_ => { try { evt(isConnected); } catch { /* ignore */ } }); }
+                catch { /* ignore */ }
+            }
         }
     }
 }

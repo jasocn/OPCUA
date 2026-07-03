@@ -1,4 +1,3 @@
-﻿using System;
 using System.Collections.Concurrent;
 using Opc.Ua;
 using Opc.Ua.Client;
@@ -6,12 +5,12 @@ using Opc.Ua.Client;
 namespace IntelliData.Solutions.OPCUA
 {
     /// <summary>
-    /// Production-oriented data access helper.
-    /// - Keeps backward-compatible static APIs (ReadNodeValue/WriteNodeValue + Async)
-    /// - Adds batch APIs for efficiency (ReadManyAsync/WriteManyAsync)
-    /// - Adds typed helpers (ReadValueAsync&lt;T&gt;)
-    /// - Caches parsed NodeId to avoid repeated parsing overhead
-    /// - Uses OPCUAClientManager.WithSessionAsync for controlled access
+    /// OPC UA 静态数据访问层（风格与 S7Core.PLCDataAccess 保持一致）：
+    /// - 同步方法在失败时抛出 OpcDataException（不再 Console.WriteLine 吞异常）
+    /// - 通过 OPCUAClientManager.WithSession 进行受控访问
+    /// - 提供批量 API（ReadMany/WriteMany）与类型化读取（ReadValue&lt;T&gt;）
+    /// - 缓存已解析的 NodeId，避免循环中重复解析开销
+    /// - 保留 async 版本，便于在异步环境使用
     /// </summary>
     public static class OPCUADataAccess
     {
@@ -21,7 +20,7 @@ namespace IntelliData.Solutions.OPCUA
 
         private static NodeId GetNodeId(string nodeId)
         {
-            // NodeId parsing is cheap but can be hot in loops; cache to avoid allocations.
+            // NodeId 解析开销虽小，但在循环中会成为热点；缓存以避免重复分配
             return _nodeIdCache.GetOrAdd(nodeId, s =>
             {
                 var text = s?.Trim() ?? throw new ArgumentNullException(nameof(nodeId));
@@ -50,136 +49,266 @@ namespace IntelliData.Solutions.OPCUA
             });
         }
 
-        // ------------- Backward-compatible sync wrappers -------------
-        public static object? ReadNodeValue(string nodeId)
-        {
-            try
-            {
-                return ReadValueAsync<object>(nodeId).GetAwaiter().GetResult();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error reading OPC UA node {nodeId}: {ex.Message}");
-                return null;
-            }
-        }
-
-        public static void WriteNodeValue(string nodeId, object value)
-        {
-            try
-            {
-                var status = WriteValueAsync(nodeId, value).GetAwaiter().GetResult();
-                if (StatusCode.IsBad(status))
-                    throw new Exception($"Write failed: {status}");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error writing OPC UA node {nodeId}: {ex.Message}");
-            }
-        }
-
-        // ------------- Preferred asynchronous APIs -------------
+        // ------------- 同步 API（失败抛出 OpcDataException，风格对齐 PLCDataAccess）-------------
 
         /// <summary>
-        /// Read a single value and attempt to convert to T.
+        /// 读取单个节点的原始值（DataValue.Value）。失败时抛出 OpcDataException。
+        /// </summary>
+        public static object? ReadValue(string nodeId)
+        {
+            var dict = ReadMany(new[] { nodeId });
+            if (!dict.TryGetValue(nodeId, out var dv) || dv is null)
+                throw new OpcDataException($"Read failed: node '{nodeId}' returned no value.");
+
+            if (StatusCode.IsBad(dv.StatusCode))
+                throw new OpcDataException($"Read failed: node '{nodeId}' status {dv.StatusCode}.");
+
+            return dv.Value;
+        }
+
+        /// <summary>
+        /// 读取单个节点并转换为 T。失败时抛出 OpcDataException。
+        /// </summary>
+        public static T? ReadValue<T>(string nodeId)
+        {
+            var val = ReadValue(nodeId);
+            if (val is null) return default;
+            if (val is T cast) return cast;
+
+            try
+            {
+                object converted = Convert.ChangeType(val, Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T));
+                return (T)converted;
+            }
+            catch (Exception ex)
+            {
+                throw new OpcDataException($"Read failed: node '{nodeId}' value cannot be converted to {typeof(T).Name}.", ex);
+            }
+        }
+
+        /// <summary>
+        /// 写入单个节点。写入失败（状态为 Bad）时抛出 OpcDataException。
+        /// </summary>
+        public static void WriteValue(string nodeId, object value)
+        {
+            var results = WriteMany(new[] { (nodeId, value) });
+            var status = results.Count > 0 ? results[0] : (StatusCode)StatusCodes.Bad;
+            if (StatusCode.IsBad(status))
+                throw new OpcDataException($"Write failed: node '{nodeId}' status {status}.");
+        }
+
+        /// <summary>
+        /// 批量读取多个节点。返回字典：nodeId -&gt; DataValue。失败时抛出 OpcDataException。
+        /// </summary>
+        public static Dictionary<string, DataValue> ReadMany(IEnumerable<string> nodeIds)
+        {
+            var ids = nodeIds as string[] ?? nodeIds.ToArray();
+            if (ids.Length == 0) return new();
+
+            try
+            {
+                return OPCUAClientManager.Instance.WithSession(s =>
+                {
+                    var toRead = new ReadValueIdCollection();
+                    foreach (var n in ids)
+                    {
+                        toRead.Add(new ReadValueId
+                        {
+                            NodeId = GetNodeId(n),
+                            AttributeId = Attributes.Value
+                        });
+                    }
+
+                    s.Read(null, 0, TimestampsToReturn.Both, toRead,
+                           out DataValueCollection results,
+                           out DiagnosticInfoCollection _);
+
+                    var dict = new Dictionary<string, DataValue>(ids.Length);
+                    for (int i = 0; i < ids.Length; i++)
+                    {
+                        dict[ids[i]] = results[i];
+                    }
+                    return dict;
+                });
+            }
+            catch (OpcDataException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw new OpcDataException($"Read failed: {ex.Message}", ex);
+            }
+        }
+
+        /// <summary>
+        /// 批量写入多个节点。返回每个写入的 StatusCode。失败时抛出 OpcDataException。
+        /// </summary>
+        public static List<StatusCode> WriteMany(IEnumerable<(string nodeId, object value)> items)
+        {
+            var arr = items as (string nodeId, object value)[] ?? items.ToArray();
+            if (arr.Length == 0) return new();
+
+            try
+            {
+                return OPCUAClientManager.Instance.WithSession(s =>
+                {
+                    var toWrite = new WriteValueCollection();
+                    foreach (var (nodeId, value) in arr)
+                    {
+                        toWrite.Add(new WriteValue
+                        {
+                            NodeId = GetNodeId(nodeId),
+                            AttributeId = Attributes.Value,
+                            Value = new DataValue(new Variant(value))
+                        });
+                    }
+
+                    s.Write(null, toWrite,
+                        out StatusCodeCollection results,
+                        out DiagnosticInfoCollection _);
+
+                    var list = new List<StatusCode>(results.Count);
+                    for (int i = 0; i < results.Count; i++)
+                        list.Add(results[i]);
+                    return list;
+                });
+            }
+            catch (OpcDataException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw new OpcDataException($"Write failed: {ex.Message}", ex);
+            }
+        }
+
+        // ------------- 异步 API（失败抛出 OpcDataException）-------------
+
+        /// <summary>
+        /// 读取单个值并尝试转换为 T。失败时抛出 OpcDataException。
         /// </summary>
         public static async Task<T?> ReadValueAsync<T>(string nodeId, CancellationToken ct = default)
         {
             var dict = await ReadManyAsync(new[] { nodeId }, ct).ConfigureAwait(false);
-            var dv = dict.TryGetValue(nodeId, out var v) ? v : default;
-            if (dv == null) return default;
+            if (!dict.TryGetValue(nodeId, out var dv) || dv is null)
+                throw new OpcDataException($"Read failed: node '{nodeId}' returned no value.");
+
+            if (StatusCode.IsBad(dv.StatusCode))
+                throw new OpcDataException($"Read failed: node '{nodeId}' status {dv.StatusCode}.");
+
             var val = dv.Value;
             if (val is null) return default;
-
-            if (val is T cast)
-                return cast;
+            if (val is T cast) return cast;
 
             try
             {
-                // Basic conversion for numeric/string compatible types.
                 object converted = Convert.ChangeType(val, Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T));
                 return (T)converted;
             }
-            catch
+            catch (Exception ex)
             {
-                // As a last resort try raw cast (may throw).
-                try { return (T)val; } catch { return default; }
+                throw new OpcDataException($"Read failed: node '{nodeId}' value cannot be converted to {typeof(T).Name}.", ex);
             }
         }
 
         /// <summary>
-        /// Write a single value. Returns OPC UA StatusCode.
+        /// 写入单个值。写入失败（状态为 Bad）时抛出 OpcDataException。
         /// </summary>
-        public static async Task<StatusCode> WriteValueAsync(string nodeId, object value, CancellationToken ct = default)
+        public static async Task WriteValueAsync(string nodeId, object value, CancellationToken ct = default)
         {
             var results = await WriteManyAsync(new[] { (nodeId, value) }, ct).ConfigureAwait(false);
-            return results.Count > 0 ? results[0] : StatusCodes.Bad;
+            var status = results.Count > 0 ? results[0] : (StatusCode)StatusCodes.Bad;
+            if (StatusCode.IsBad(status))
+                throw new OpcDataException($"Write failed: node '{nodeId}' status {status}.");
         }
 
         /// <summary>
-        /// Batch-read multiple nodeIds. Returns dictionary: nodeId -&gt; DataValue.
+        /// 批量读取多个节点。返回字典：nodeId -&gt; DataValue。失败时抛出 OpcDataException。
         /// </summary>
         public static async Task<Dictionary<string, DataValue>> ReadManyAsync(IEnumerable<string> nodeIds, CancellationToken ct = default)
         {
             var ids = nodeIds as string[] ?? nodeIds.ToArray();
             if (ids.Length == 0) return new();
 
-            return await OPCUAClientManager.Instance.WithSessionAsync(async (Session s) =>
+            try
             {
-                var toRead = new ReadValueIdCollection();
-                foreach (var n in ids)
+                return await OPCUAClientManager.Instance.WithSessionAsync(async (Session s) =>
                 {
-                    toRead.Add(new ReadValueId
+                    var toRead = new ReadValueIdCollection();
+                    foreach (var n in ids)
                     {
-                        NodeId = GetNodeId(n),
-                        AttributeId = Attributes.Value
-                    });
-                }
+                        toRead.Add(new ReadValueId
+                        {
+                            NodeId = GetNodeId(n),
+                            AttributeId = Attributes.Value
+                        });
+                    }
 
-                // Synchronous UA call; keep async-friendly signature by wrapping result.
-                s.Read(null, 0, TimestampsToReturn.Both, toRead,
-                       out DataValueCollection results,
-                       out DiagnosticInfoCollection _);
+                    s.Read(null, 0, TimestampsToReturn.Both, toRead,
+                           out DataValueCollection results,
+                           out DiagnosticInfoCollection _);
 
-                var dict = new Dictionary<string, DataValue>(ids.Length);
-                for (int i = 0; i < ids.Length; i++)
-                {
-                    dict[ids[i]] = results[i];
-                }
-                return await Task.FromResult(dict).ConfigureAwait(false);
-            }, ct).ConfigureAwait(false);
+                    var dict = new Dictionary<string, DataValue>(ids.Length);
+                    for (int i = 0; i < ids.Length; i++)
+                    {
+                        dict[ids[i]] = results[i];
+                    }
+                    return await Task.FromResult(dict).ConfigureAwait(false);
+                }, ct).ConfigureAwait(false);
+            }
+            catch (OpcDataException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw new OpcDataException($"Read failed: {ex.Message}", ex);
+            }
         }
 
         /// <summary>
-        /// Batch-write multiple items.
+        /// 批量写入多个节点。返回每个写入的 StatusCode。失败时抛出 OpcDataException。
         /// </summary>
         public static async Task<List<StatusCode>> WriteManyAsync(IEnumerable<(string nodeId, object value)> items, CancellationToken ct = default)
         {
             var arr = items as (string nodeId, object value)[] ?? items.ToArray();
             if (arr.Length == 0) return new();
 
-            return await OPCUAClientManager.Instance.WithSessionAsync(async (Session s) =>
+            try
             {
-                var toWrite = new WriteValueCollection();
-                foreach (var (nodeId, value) in arr)
+                return await OPCUAClientManager.Instance.WithSessionAsync(async (Session s) =>
                 {
-                    toWrite.Add(new WriteValue
+                    var toWrite = new WriteValueCollection();
+                    foreach (var (nodeId, value) in arr)
                     {
-                        NodeId = GetNodeId(nodeId),
-                        AttributeId = Attributes.Value,
-                        Value = new DataValue(new Variant(value))
-                    });
-                }
+                        toWrite.Add(new WriteValue
+                        {
+                            NodeId = GetNodeId(nodeId),
+                            AttributeId = Attributes.Value,
+                            Value = new DataValue(new Variant(value))
+                        });
+                    }
 
-                s.Write(null, toWrite,
-                    out StatusCodeCollection results,
-                    out DiagnosticInfoCollection _);
+                    s.Write(null, toWrite,
+                        out StatusCodeCollection results,
+                        out DiagnosticInfoCollection _);
 
-                var list = new List<StatusCode>(results.Count);
-                for (int i = 0; i < results.Count; i++)
-                    list.Add(results[i]);
-                return await Task.FromResult(list).ConfigureAwait(false);
-            }, ct).ConfigureAwait(false);
+                    var list = new List<StatusCode>(results.Count);
+                    for (int i = 0; i < results.Count; i++)
+                        list.Add(results[i]);
+                    return await Task.FromResult(list).ConfigureAwait(false);
+                }, ct).ConfigureAwait(false);
+            }
+            catch (OpcDataException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw new OpcDataException($"Write failed: {ex.Message}", ex);
+            }
         }
     }
 }
