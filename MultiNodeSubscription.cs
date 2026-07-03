@@ -5,29 +5,41 @@ using Opc.Ua;
 namespace IntelliData.Solutions.OPCUA
 {
     /// <summary>
-    /// Example inheritable multi-node subscription.
-    /// - Override OnBatchChanged to process merged updates efficiently
-    /// - Offers a simple map of DisplayName -> handler
+    /// 多点位订阅基类（风格与 S7 监控类一致）：
+    /// - 订阅点位在初始化时传入
+    /// - 值变化通过模板方法 ValueChangeSubscription 回调
+    /// - 单点回调异常不会影响其它点位
     /// </summary>
-    public class MultiNodeSubscription : UaSubscription
+    public abstract class MultiNodeSubscription : UaSubscription
     {
-        private readonly Dictionary<string, Action<DataValue>> _handlers = new(StringComparer.Ordinal);
+        private event Action<string, DataValue>? ValueChanged;
 
-        public MultiNodeSubscription(UaSubscriptionOptions? options = null) : base(options) { }
+        public event Action<Exception>? OnError;
 
-        public MultiNodeSubscription Map(string displayName, Action<DataValue> handler)
+        protected MultiNodeSubscription(IEnumerable<MonitoredItemDefinition> items, UaSubscriptionOptions? options = null)
+            : base(options)
         {
-            _handlers[displayName] = handler;
-            return this;
+            if (items is not null)
+            {
+                AddItems(items);
+            }
+
+            ValueChanged += ValueChangeSubscription;
         }
+
+        protected abstract void ValueChangeSubscription(string key, DataValue value);
 
         protected override void OnBatchChanged(BatchChange batch)
         {
             foreach (var (name, dv) in batch.Changes)
             {
-                if (_handlers.TryGetValue(name, out var h))
+                try
                 {
-                    try { h(dv); } catch { /* user handler error */ }
+                    ValueChanged?.Invoke(name, dv);
+                }
+                catch (Exception ex)
+                {
+                    OnError?.Invoke(ex);
                 }
             }
         }
